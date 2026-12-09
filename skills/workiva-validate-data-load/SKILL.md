@@ -3,19 +3,14 @@ name: workiva-validate-data-load
 description: Use when screening a CSV file against a Wdata table schema, checking duplicate or missing keys, verifying exact-decimal column totals, checking account/department mapping residuals, or reviewing Wdata dataset import errors before uploading. Skip for XLSX workbook size limits or Chain failures.
 ---
 
-# Validate a Workiva Wdata Data Load
+# Check a CSV before loading it into Wdata
 
-Run one deterministic pre-upload screen so schema mismatches, leading-zero coercions, duplicate keys, unit/sign errors, and unmapped residuals fail before touching Wdata.
+A CSV is ready to send to Wdata, and you need to catch rejected rows or differences in the amounts before upload.
 
-## Procedure
+1. Get the CSV and the target table's column definitions. Confirm the intended period, entity, column types, keys, mappings, units, signs, and load mode with the data owner.
+2. Run `validate_data_load` with `csv_text` and `columns`. Supply `key_columns` and, when applicable, `mapping`, `mapping_column`, and `amount_column`. Add `table_id` and the workspace snapshot to review dataset errors. Use `intake_contract` for the period, types, load mode, and other confirmed rules.
+3. Give the reviewer the affected rows and columns, detail totals, totals by row role, unmapped amount, and dataset import errors. **READY** means the pre-upload checks passed. **HOLD** means a problem needs correction. **INCOMPLETE** means the file or table evidence is insufficient. Confirm the actual import separately in Workiva.
 
-1. Obtain the explicit Wdata table schema (`columns`) and bounded CSV text. Never guess column types or fiscal mappings from headers.
-2. Call `validate_data_load` once with `csv_text`, `columns`, optional `key_columns`, `mapping` + `mapping_column` + `amount_column`, and optional `intake_contract`.
-3. Report `verdict` (`READY`, `HOLD`, or `INCOMPLETE`), `issues`, `numeric_totals`, `role_summary`, `mapping_summary.unmapped_residual_amount`, and `dataset_import_errors`.
+Keep text keys exact, including leading zeros and date-like labels. Check incoming text versus numeric types, Excel wildcard characters (`*`, `?`, `~`), and literal `(blank)` keys. Check the stated units and sign multipliers of +1 or -1. For append, check key overlap and whether the input covers the intended scope. For replace, confirm the dataset and revision.
 
-## Decision Rules
-
-- **Exact-text keys & types:** Leading zeros, date-ambiguous strings (e.g. range labels), and text vs integer columns (`incoming_types`) must match strictly; reject Excel wildcards (`*`, `?`, `~`) and literal `"(blank)"` key sentinels.
-- **Units, signs & load modes:** Validate explicit units (`units` vs `thousands`), `{+1, -1}` sign multipliers, `append` key overlap/scope completeness, and `replace` dataset/revision targets before loading.
-- **Detail vs control & blank semantics:** Exclude `control_total` and non-input `history` rows from additive detail sums; check per-group equilibrium and `beginning + net_change = ending`; never coerce unapproved blank amounts to zero or auto-plug residuals without `tolerance_approval_ref`.
-- **Local scope boundary:** `READY` sets `native_import_verified: false` and never uploads data or grants accounting sign-off.
+Keep control totals and non-input history out of detail sums. Check each group's balance and confirm that beginning balance plus net change equals ending balance. Treat blank amounts as unknown unless the owner has approved zero. Keep unmapped differences visible and apply a tolerance only with its approval reference.

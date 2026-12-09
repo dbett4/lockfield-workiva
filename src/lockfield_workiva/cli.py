@@ -1,4 +1,4 @@
-"""Plug-and-play CLI for Lockfield for Workiva 1.2.0."""
+"""Plug-and-play CLI for Lockfield for Workiva 1.3.0."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from .mcp_server import main as mcp_main
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="lockfield-workiva", description="Deterministic Workiva agent tools (1.2.0)")
+    parser = argparse.ArgumentParser(prog="lockfield-workiva", description="Deterministic Workiva agent tools (1.3.0)")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     sub.add_parser("version", help="Print package version")

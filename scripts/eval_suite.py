@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""28-case failure-mode evaluation corpus + 24-prompt skill routing precision suite."""
+"""30-case failure-mode evaluation corpus + 24-prompt skill routing precision suite."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from lockfield_workiva.decimal_math import evaluate_tie_out
 from lockfield_workiva.engine import dispatch_tool
 from lockfield_workiva.fixtures import build_sample_xlsx_bytes, get_demo_workspace
 
-# 18 exact-decimal cases (public regulated-reporting-mcp evaluation corpus)
+# 18 exact-decimal tie-out and rounding cases
 DECIMAL_CASES: list[dict[str, Any]] = [
     {"id": "asset-total-clean", "reported": {"value": "62500000"}, "supporting": [{"value": "12500000"}, {"value": "1250000"}, {"value": "48750000"}], "expected": {"status": "passed", "difference": "0.00"}},
     {"id": "asset-total-understated", "reported": {"value": "62490000"}, "supporting": [{"value": "12500000"}, {"value": "1250000"}, {"value": "48750000"}], "expected": {"status": "failed", "difference": "-10000.00"}},

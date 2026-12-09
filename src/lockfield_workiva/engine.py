@@ -1,4 +1,4 @@
-"""Lockfield for Workiva 1.2.0 — the 6 compound deterministic job tools.
+"""Lockfield for Workiva 1.3.0 — the 6 compound deterministic job tools.
 
 Replaces 27–34 chatty single-endpoint API wrappers with 6 job-named deterministic
 operations that execute the entire multi-hop read/check/lineage graph in 1 call,
@@ -1073,9 +1073,9 @@ READ_ONLY_ANNOTATIONS: dict[str, bool] = {
 COMPOUND_TOOLS: list[dict[str, Any]] = [
     {
         "name": "trace_stale_value",
-        "title": "Trace Stale Workiva Value",
+        "title": "Find why a Workiva report value is stale",
         "annotations": dict(READ_ONLY_ANNOTATIONS),
-        "description": "Trace a Workiva report cell through link, data connection refresh, Wdata query, missing table dependencies, consumer binding contracts, dataset errors, and upstream Chain in 1 deterministic call.",
+        "description": "Check where a report cell stopped updating, from its published link through the data connection, Wdata query, dataset, and Chain. See which problems the evidence confirms and what still needs checking.",
         "inputSchema": {
             "type": "object",
             "additionalProperties": False,
@@ -1083,7 +1083,7 @@ COMPOUND_TOOLS: list[dict[str, Any]] = [
                 "spreadsheet_id": {"type": "string", "default": "spreadsheet-demo"},
                 "sheet_id": {"type": "string", "default": "sheet-demo"},
                 "cell": {"type": "string", "default": "B2"},
-                "workspace_snapshot": {"type": "object", "description": "Optional caller-supplied Workiva workspace JSON snapshot; omit to run built-in zero-credential Riverton demo."},
+                "workspace_snapshot": {"type": "object", "description": "Optional caller-supplied Workiva workspace JSON snapshot; omit to run the built-in sample workspace."},
                 "expected_contract": {"type": "object", "description": "Optional expected period, consumer_binding, and key_cardinality contract."},
             },
         },
@@ -1091,9 +1091,9 @@ COMPOUND_TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "validate_data_load",
-        "title": "Validate Wdata CSV Load",
+        "title": "Check a CSV before loading it into Wdata",
         "annotations": dict(READ_ONLY_ANNOTATIONS),
-        "description": "Validate a CSV data load against Wdata schema, exact-text keys, intake contracts (units/sign/wildcards/load-mode/role equilibrium/rollforward), mapping residuals, and dataset import errors in 1 call.",
+        "description": "Compare a CSV with the target Wdata table before upload. See bad rows, duplicate keys, totals, unmapped amounts, and any dataset import errors in the evidence you provide.",
         "inputSchema": {
             "type": "object",
             "additionalProperties": False,
@@ -1114,9 +1114,9 @@ COMPOUND_TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "check_report_readiness",
-        "title": "Check Workiva Report Readiness",
+        "title": "Check whether a Workiva report is ready",
         "annotations": dict(READ_ONLY_ANNOTATIONS),
-        "description": "Run exact-decimal tie-outs together with scoped calculation/lineage/reconciliation/render/operator checks, required check IDs, documented exception approvals, and non-math HOLD gates in 1 call.",
+        "description": "Compare reported figures with supporting schedules and check the evidence for source updates, reconciliations, exports, controls, and review. See what ties, what blocks sign-off, and what still needs proof.",
         "inputSchema": {
             "type": "object",
             "additionalProperties": False,
@@ -1142,9 +1142,9 @@ COMPOUND_TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "diagnose_chain_failure",
-        "title": "Diagnose Workiva Chain Failure",
+        "title": "Find why a Workiva Chain failed",
         "annotations": dict(READ_ONLY_ANNOTATIONS),
-        "description": "Inspect a Workiva Chain's environment binding, latest failed run, operator handoff/restore/rollforward/workspace-connector gates, and safe-rerun approval gate in 1 call.",
+        "description": "Check the latest Chain run and its environment. See which step failed, what logs or approvals you still need, and what to verify before a rerun.",
         "inputSchema": {
             "type": "object",
             "additionalProperties": False,
@@ -1159,9 +1159,9 @@ COMPOUND_TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "preflight_workbook_import",
-        "title": "Preflight Workiva XLSX Import",
+        "title": "Check an Excel workbook before Workiva import",
         "annotations": dict(READ_ONLY_ANNOTATIONS),
-        "description": "Stream-preflight a local .xlsx file or base64 XLSX payload against all 7 official Workiva spreadsheet limits (16 MB, 1,000 sheets, 3M cells, rows, columns, sheet names, 32,767 cell chars) plus DTD/XXE and formula/merge hazards in 1 call.",
+        "description": "Check an Excel workbook against Workiva Spreadsheet import limits. See which sheets or cells exceed a limit, whether the file structure passes inspection, and which workbook features to verify after import.",
         "inputSchema": {
             "type": "object",
             "additionalProperties": False,
@@ -1175,9 +1175,9 @@ COMPOUND_TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "search_workiva_kb",
-        "title": "Search Workiva Operational KB",
+        "title": "Find Workiva rules and recovery steps",
         "annotations": dict(READ_ONLY_ANNOTATIONS),
-        "description": "Ranked offline search over official public Workiva API rules, pagination/202/429/link/format traps, rollforward/publishability/connector/handoff rules, and recovery recipes in 1 call.",
+        "description": "Look up public Workiva guidance for an error, data limit, or reporting question. Get matching rules, recovery steps, and links to the official documentation.",
         "inputSchema": {
             "type": "object",
             "additionalProperties": False,

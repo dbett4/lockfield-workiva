@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Plug-and-play 1-command skill installer for Lockfield for Workiva 1.2.0
+# Skill installer for Lockfield for Workiva 1.3.0
 # Targets: claude | codex | cursor | antigravity | all | <custom-dir>
 set -euo pipefail
 
@@ -31,6 +31,7 @@ case "$TARGET" in
     install_into "$HOME/.claude/skills"
     install_into "$HOME/.codex/skills"
     install_into "$HOME/.cursor/skills"
+    install_into "$HOME/.gemini/config/skills"
     ;;
   *)
     install_into "$TARGET"

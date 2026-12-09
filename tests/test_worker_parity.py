@@ -12,7 +12,7 @@ import zipfile
 from lockfield_workiva.engine import dispatch_tool
 from lockfield_workiva.fixtures import build_sample_xlsx_bytes
 from lockfield_workiva.kb_data import KB_ENTRIES
-from lockfield_workiva.mcp_server import list_tools_payload
+from lockfield_workiva.mcp_server import handle_jsonrpc, list_tools_payload
 from lockfield_workiva.xlsx_preflight import inspect_xlsx_bytes
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -60,6 +60,7 @@ def test_python_worker_mcp_metadata_parity() -> None:
     wk_tools = _worker_rpc("tools/list")["result"]["tools"]
     assert [t["name"] for t in py_tools] == [t["name"] for t in wk_tools]
     assert [t["title"] for t in py_tools] == [t["title"] for t in wk_tools]
+    assert [t["description"] for t in py_tools] == [t["description"] for t in wk_tools]
     expected_ann = {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False}
     for py_t, wk_t in zip(py_tools, wk_tools):
         assert py_t["annotations"] == expected_ann
@@ -70,6 +71,24 @@ def test_python_worker_mcp_metadata_parity() -> None:
             assert py_props - {"file_path"} == wk_props
         else:
             assert py_props == wk_props, f"Schema property mismatch on {py_t['name']}: {py_props ^ wk_props}"
+
+
+def test_python_worker_prompt_lifecycle_parity() -> None:
+    def python_rpc(method: str, params: dict | None = None) -> dict:
+        return handle_jsonrpc({"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}})
+
+    assert python_rpc("initialize") == _worker_rpc("initialize")
+
+    listing = python_rpc("prompts/list")
+    assert listing == _worker_rpc("prompts/list")
+    assert len(listing["result"]["prompts"]) == 6
+    for prompt in listing["result"]["prompts"]:
+        for args in ({}, {"context": "Current period: Décembre"}):
+            params = {"name": prompt["name"], "arguments": args}
+            assert python_rpc("prompts/get", params) == _worker_rpc("prompts/get", params)
+
+    for params in ({"name": "missing"}, {"name": "check-close-readiness", "arguments": {"context": None}}):
+        assert python_rpc("prompts/get", params) == _worker_rpc("prompts/get", params)
 
 
 def test_python_worker_all_6_tools_demo_and_kb_parity() -> None:

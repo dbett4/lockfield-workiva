@@ -130,13 +130,13 @@ KB_ENTRIES: list[dict[str, Any]] = [
         "id": "official-workiva-mcp-pairing",
         "title": "Pairing Lockfield with Workiva's official MCP and API Docs MCP",
         "category": "architecture",
-        "tags": ["mcp", "official", "oauth", "chatgpt", "3.5b", "byok", "pairing"],
+        "tags": ["mcp", "official", "oauth", "chatgpt", "claude", "pairing"],
         "summary": (
-            "Use Workiva's official Workiva MCP (user-permissioned OAuth) for live tenant reads/writes, "
-            "Workiva's official API Documentation MCP for raw endpoint specs, and Lockfield's compound deterministic tools "
-            "for batched lineage tracing, exact-decimal tie-outs, CSV/XLSX preflight, and HOLD/READY gating."
+            "Use Workiva's official Workiva MCP (user-permissioned OAuth) for live workspace access, "
+            "Workiva's official API Documentation MCP for raw endpoint specs, and Lockfield's read-only checks "
+            "for stale-value tracing, exact-decimal tie-outs, CSV/XLSX preflight, and READY/HOLD/INCOMPLETE verdicts."
         ),
-        "recovery": "Keep public ChatGPT usage stateless/no-auth via Lockfield Worker MCP; use official Workiva MCP or local BYOK OAuth for live workspaces.",
+        "recovery": "Keep public assistant connections read-only and credential-free via Lockfield's MCP server; use Workiva's official MCP or exported snapshots for live workspaces.",
         "official_url": "https://developers.workiva.com/",
     },
     {

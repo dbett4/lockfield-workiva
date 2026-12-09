@@ -17,6 +17,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from lockfield_workiva import __version__
 from lockfield_workiva.engine import COMPOUND_TOOLS
 from lockfield_workiva.kb_data import KB_ENTRIES
+from lockfield_workiva.public_metadata import DISCOVERY
 
 
 def _sha256(path: pathlib.Path) -> str:
@@ -71,6 +72,16 @@ def main() -> int:
     if wk_pkg.get("version") != py_ver:
         errors.append(f"worker/package.json version {wk_pkg.get('version')!r} != {py_ver!r}")
 
+    claude_plugin = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
+    if claude_plugin.get("version") != py_ver:
+        errors.append("Claude plugin version differs from the package version")
+    claude_mcp = json.loads((ROOT / ".mcp.json").read_text(encoding="utf-8"))
+    if claude_mcp["mcpServers"].get("lockfield") != {"type": "http", "url": DISCOVERY["endpoint"]}:
+        errors.append("Claude plugin MCP configuration differs from the public endpoint")
+    installer = (ROOT / "scripts" / "install_skills.sh").read_text(encoding="utf-8")
+    if f"Lockfield for Workiva {py_ver}\n" not in installer:
+        errors.append("Skill installer version differs from the package version")
+
     wk_meta = _load_worker_meta()
     if wk_meta["version"] != py_ver:
         errors.append(f"worker/src/index.mjs VERSION {wk_meta['version']!r} != {py_ver!r}")
@@ -85,7 +96,7 @@ def main() -> int:
         ROOT / "scripts" / "install_skills.sh",
         ROOT / "tests" / "test_engine_and_mcp.py",
     ]
-    stale_pattern = r"Lockfield for Workiva.*(?:v?1\.0|1\.1\.0)|Why (?:v?1\.0|1\.1\.0)|Lockfield (?:v?1\.0|1\.1\.0)|agent tools \((?:v?1\.0|1\.1\.0)\)"
+    stale_pattern = r"(?:Lockfield for Workiva|Why|Lockfield|agent tools).*?\bv?1\.[012]\.0\b"
     for path in stale_targets:
         text = path.read_text(encoding="utf-8")
         if re.search(stale_pattern, text):
@@ -96,28 +107,26 @@ def main() -> int:
     if [t["name"] for t in COMPOUND_TOOLS] != [t["name"] for t in wk_tools]:
         errors.append("Python vs Worker tool names differ")
     for py_t, wk_t in zip(COMPOUND_TOOLS, wk_tools):
-        py_props = set(py_t["inputSchema"]["properties"].keys())
-        wk_props = set(wk_t["inputSchema"]["properties"].keys())
+        for field in ("title", "description", "annotations"):
+            if py_t[field] != wk_t[field]:
+                errors.append(f"Python vs Worker {field} mismatch on {py_t['name']}")
+        py_schema = json.loads(json.dumps(py_t["inputSchema"]))
+        wk_schema = wk_t["inputSchema"]
         if py_t["name"] == "preflight_workbook_import":
-            if py_props - {"file_path"} != wk_props:
-                errors.append(f"Schema property mismatch on {py_t['name']}: {sorted(py_props ^ wk_props)}")
-        elif py_props != wk_props:
-            errors.append(f"Schema property mismatch on {py_t['name']}: {sorted(py_props ^ wk_props)}")
+            py_schema["properties"].pop("file_path", None)
+        if py_schema != wk_schema:
+            errors.append(f"Full inputSchema mismatch on {py_t['name']}")
+        for prop_name, prop_spec in wk_schema.get("properties", {}).items():
+            if prop_spec.get("type") == "array" and "items" not in prop_spec:
+                errors.append(f"Worker schema array {py_t['name']}.{prop_name} missing items")
 
     if wk_meta["total_kb_entries"] != len(KB_ENTRIES):
         errors.append(f"KB count mismatch: python={len(KB_ENTRIES)} worker={wk_meta['total_kb_entries']}")
 
-    # 3. Skills and draft-skills SHA-256 inventory
+    # 3. Skills SHA-256 inventory
     skill_hashes: dict[str, str] = {}
     for sm in sorted((ROOT / "skills").glob("*/SKILL.md")):
         skill_hashes[sm.parent.name] = _sha256(sm)
-
-    draft_hashes: dict[str, str] = {}
-    draft_dir = ROOT / "draft-skills" / "workiva-operator-handoff"
-    if draft_dir.is_dir():
-        for p in sorted(draft_dir.glob("*")):
-            if p.is_file():
-                draft_hashes[p.relative_to(ROOT).as_posix()] = _sha256(p)
 
     # 4. Optional read-only installed-skill drift receipt (never mutates installed skills)
     installed_receipt: dict[str, dict[str, str | None]] | None = None
@@ -141,7 +150,6 @@ def main() -> int:
         "version": py_ver,
         "kb_entries": len(KB_ENTRIES),
         "skill_sha256": skill_hashes,
-        "draft_skill_sha256": draft_hashes,
         "installed_skills_receipt": installed_receipt,
         "errors": errors,
     }

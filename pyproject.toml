@@ -4,16 +4,15 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lockfield-workiva"
-version = "1.2.0"
-description = "Deterministic compound MCP tools and agent skills for Workiva reporting workflows."
+version = "1.3.0"
+description = "Read-only checks for Workiva reports, data loads, Excel imports, and Chains."
 readme = "README.md"
 license = {text = "MIT"}
 requires-python = ">=3.11"
 dependencies = []
 
 [project.optional-dependencies]
-live = ["httpx>=0.27"]
-dev = ["pytest>=8.0", "httpx>=0.27"]
+dev = ["pytest>=8.0"]
 
 [project.scripts]
 lockfield-workiva = "lockfield_workiva.cli:main"

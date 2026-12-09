@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Automated CI leak, privacy, skill-budget, and OpenAI 3.5b boundary gate."""
+"""Check public package files for private data and validate the skill format."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 FORBIDDEN_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("private_client_name", re.compile(r"\b(scottsdale|rctc|prince\s+george|san\s+bernardino|bradenton|cyon)\b", re.I)),
     ("private_org_or_host", re.compile(r"\b(lslcpas|lsl-account|davgent|dbett4@|davbettner@|QWNjb3VudB)\b", re.I)),
+    ("personal_workspace_or_host", re.compile(r"org-dave-s-workspace|dbett4\.workers\.dev", re.I)),
     ("local_user_path", re.compile(r"(/home/dave/|/Users/davebettner/|/srv/agentops/)")),
     ("private_forge_or_internal", re.compile(r"\b(agent-stack-doctor|hermes-enterprise|paperclip|capy-dock)\b", re.I)),
     ("secret_literal", re.compile(r"(AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9]{20,}|Bearer\s+eyJ[A-Za-z0-9_.-]+)")),

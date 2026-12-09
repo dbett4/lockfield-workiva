@@ -1,4 +1,4 @@
-"""Zero-dependency MCP JSON-RPC 2.0 server (stdio + Streamable HTTP) for Lockfield for Workiva 1.2.0."""
+"""Zero-dependency MCP JSON-RPC 2.0 server (stdio + Streamable HTTP) for Lockfield for Workiva 1.3.0."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from typing import Any
 
 from . import __version__
 from .engine import COMPOUND_TOOLS, dispatch_tool
+from .public_metadata import DISCOVERY, INSTRUCTIONS, WORKFLOW_PROMPTS
 
 SERVER_INFO = {"name": "lockfield-workiva", "version": __version__}
 PROTOCOL_VERSION = "2025-03-26"
@@ -56,17 +57,61 @@ def handle_jsonrpc(req: Any) -> dict[str, Any] | None:
             "id": req_id,
             "result": {
                 "protocolVersion": PROTOCOL_VERSION,
-                "capabilities": {"tools": {"listChanged": False}},
+                "capabilities": {
+                    "tools": {"listChanged": False},
+                    "prompts": {"listChanged": False},
+                },
                 "serverInfo": SERVER_INFO,
+                "instructions": INSTRUCTIONS,
             },
         }
     if method == "ping":
         return {"jsonrpc": "2.0", "id": req_id, "result": {}}
     if method == "tools/list":
         return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": list_tools_payload()}}
+    if method == "prompts/list":
+        prompts = [
+            {
+                "name": name,
+                "description": prompt["description"],
+                "arguments": [
+                    {"name": "context", "description": prompt["context_description"], "required": False},
+                ],
+            }
+            for name, prompt in WORKFLOW_PROMPTS.items()
+        ]
+        return {"jsonrpc": "2.0", "id": req_id, "result": {"prompts": prompts}}
+    if method == "prompts/get":
+        name = params.get("name")
+        prompt = WORKFLOW_PROMPTS.get(name) if isinstance(name, str) else None
+        if prompt is None:
+            return {
+                "jsonrpc": "2.0", "id": req_id,
+                "error": {"code": -32602, "message": "Unknown workflow prompt"},
+            }
+        arguments = params.get("arguments", {})
+        if (
+            not isinstance(arguments, dict)
+            or arguments.keys() - {"context"}
+            or not isinstance(arguments.get("context", ""), str)
+        ):
+            return {
+                "jsonrpc": "2.0", "id": req_id,
+                "error": {"code": -32602, "message": "Prompt arguments must contain only optional text context"},
+            }
+        context = arguments.get("context", "")
+        message = prompt["message"] + (f"\n\nContext from the user\n{context}" if context else "")
+        return {
+            "jsonrpc": "2.0", "id": req_id,
+            "result": {
+                "description": prompt["description"],
+                "messages": [{"role": "user", "content": {"type": "text", "text": message}}],
+            },
+        }
     if method == "tools/call":
         name = params.get("name")
-        arguments = params.get("arguments") or {}
+        raw_args = params.get("arguments")
+        arguments = {} if raw_args is None else raw_args
         try:
             output = dispatch_tool(str(name), arguments)
             return {
@@ -126,21 +171,14 @@ def serve_http(host: str, port: int) -> int:
             self.send_response(204)
             self.send_header("Access-Control-Allow-Origin", "*")
             self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type, Accept, Mcp-Session-Id")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, Accept, Mcp-Session-Id, MCP-Protocol-Version")
             self.end_headers()
 
         def do_GET(self) -> None:  # noqa: N802
             if self.path == "/health":
                 self._send(200, {"status": "ok", "server": SERVER_INFO, "tool_count": len(COMPOUND_TOOLS)})
             elif self.path == "/.well-known/mcp.json":
-                self._send(200, {
-                    "name": "Lockfield for Workiva",
-                    "version": __version__,
-                    "endpoint": "/mcp",
-                    "auth": "none",
-                    "stateless": True,
-                    "tools": [t["name"] for t in COMPOUND_TOOLS],
-                })
+                self._send(200, DISCOVERY)
             else:
                 self._send(404, {"error": "not_found"})
 
@@ -156,7 +194,13 @@ def serve_http(host: str, port: int) -> int:
                 self._send(400, {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": str(exc)}})
                 return
             resp = handle_jsonrpc(req)
-            self._send(200, resp or {"jsonrpc": "2.0", "result": {}})
+            if resp is None:
+                self.send_response(202)
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            self._send(200, resp)
 
         def log_message(self, _fmt: str, *_args: Any) -> None:
             return
@@ -172,7 +216,7 @@ def serve_http(host: str, port: int) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Lockfield for Workiva 1.2.0 MCP server")
+    parser = argparse.ArgumentParser(description="Lockfield for Workiva 1.3.0 MCP server")
     parser.add_argument("--http", action="store_true", help="Serve Streamable HTTP on /mcp instead of stdio")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8787)

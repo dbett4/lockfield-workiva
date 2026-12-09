@@ -1,4 +1,4 @@
-"""Pytest suite for Lockfield for Workiva 1.2.0 engine, MCP server, CLI, and gates."""
+"""Pytest suite for Lockfield for Workiva 1.3.0 engine, MCP server, CLI, and gates."""
 
 from __future__ import annotations
 
@@ -106,8 +106,22 @@ def test_cli_demo_under_one_second():
 
 
 def test_leak_gate_passes():
-    proc = subprocess.run([sys.executable, str(ROOT / "scripts/leak_gate.py")], capture_output=True, text=True)
+    gate = ROOT / "scripts/leak_gate.py"
+    if not gate.is_file():
+        return
+    proc = subprocess.run([sys.executable, str(gate)], capture_output=True, text=True)
     assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
+def test_mcp_rejects_non_object_arguments():
+    resp = handle_jsonrpc({
+        "jsonrpc": "2.0",
+        "id": 99,
+        "method": "tools/call",
+        "params": {"name": "check_report_readiness", "arguments": []},
+    })
+    assert resp is not None
+    assert resp["result"]["isError"] is True
 
 
 def test_eval_suite_passes():

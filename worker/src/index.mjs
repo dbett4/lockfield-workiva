@@ -1,7 +1,7 @@
 /**
- * Lockfield for Workiva 1.2.0 — Stateless Cloudflare Worker MCP (zero auth, zero deps).
+ * Lockfield for Workiva 1.3.0 — Stateless Cloudflare Worker MCP (zero auth, zero deps).
  *
- * OpenAI Guideline 3.5b compliant: no Workiva OAuth proxy or credential brokering.
+ * Read-only checks of evidence supplied by the caller.
  * Implements the exact 6 compound deterministic tools over MCP Streamable HTTP:
  *   POST /mcp
  *   GET  /.well-known/mcp.json
@@ -10,7 +10,7 @@
  * All tie-out and CSV totals use exact scaled BigInt arithmetic (zero IEEE-754 float drift).
  */
 
-export const VERSION = "1.2.0";
+export const VERSION = "1.3.0";
 export const PROTOCOL_VERSION = "2025-03-26";
 
 const DECIMAL_PREC = 12n;
@@ -89,7 +89,8 @@ export function parseScaledDecimal(value, scale = "units") {
 
 function quantizeHalfUp(scaled, places = 2) {
   const drop = Number(DECIMAL_PREC) - places;
-  if (drop <= 0) return scaled;
+  if (drop < 0) return scaled * (10n ** BigInt(-drop));
+  if (drop === 0) return scaled;
   const factor = 10n ** BigInt(drop);
   const neg = scaled < 0n;
   const abs = neg ? -scaled : scaled;
@@ -102,6 +103,7 @@ function quantizeHalfUp(scaled, places = 2) {
 function formatFixed(units, places = 2) {
   const neg = units < 0n;
   const abs = neg ? -units : units;
+  if (places === 0) return `${neg ? "-" : ""}${abs}`;
   const factor = 10n ** BigInt(places);
   const intPart = abs / factor;
   const fracPart = String(abs % factor).padStart(places, "0");
@@ -141,11 +143,12 @@ export function evaluateTieOut(reportedSpec, supportingSpecs, tolerance = "0", d
   const repU = quantizeHalfUp(repScaled, decimalPlaces);
   const expU = quantizeHalfUp(sumScaled, decimalPlaces);
   const diffU = repU - expU;
-  // Compare quantized difference in full DECIMAL_PREC against unrounded tolScaled (exact parity with Python).
-  const upscale = 10n ** BigInt(Math.max(0, Number(DECIMAL_PREC) - decimalPlaces));
-  const absDiffScaled = (diffU < 0n ? -diffU : diffU) * upscale;
+  // Compare quantized difference against unrounded tolScaled at common precision (exact parity with Python).
+  const commonPlaces = Math.max(Number(DECIMAL_PREC), decimalPlaces);
+  const diffCommon = (diffU < 0n ? -diffU : diffU) * (10n ** BigInt(commonPlaces - decimalPlaces));
+  const tolCommon = tolScaled * (10n ** BigInt(commonPlaces - Number(DECIMAL_PREC)));
   return {
-    status: absDiffScaled <= tolScaled ? "passed" : "failed",
+    status: diffCommon <= tolCommon ? "passed" : "failed",
     reported: formatFixed(repU, decimalPlaces),
     expected: formatFixed(expU, decimalPlaces),
     difference: formatFixed(diffU, decimalPlaces),
@@ -344,10 +347,10 @@ const KB_ENTRIES = [
   {
     id: "official-workiva-mcp-pairing",
     category: "architecture",
-    tags: ["mcp", "official", "oauth", "chatgpt", "3.5b", "byok", "pairing"],
+    tags: ["mcp", "official", "oauth", "chatgpt", "claude", "pairing"],
     title: "Pairing Lockfield with Workiva's official MCP and API Docs MCP",
-    summary: "Use Workiva's official Workiva MCP (user-permissioned OAuth) for live tenant reads/writes, Workiva's official API Documentation MCP for raw endpoint specs, and Lockfield's compound deterministic tools for batched lineage tracing, exact-decimal tie-outs, CSV/XLSX preflight, and HOLD/READY gating.",
-    recovery: "Keep public ChatGPT usage stateless/no-auth via Lockfield Worker MCP; use official Workiva MCP or local BYOK OAuth for live workspaces.",
+    summary: "Use Workiva's official Workiva MCP (user-permissioned OAuth) for live workspace access, Workiva's official API Documentation MCP for raw endpoint specs, and Lockfield's read-only checks for stale-value tracing, exact-decimal tie-outs, CSV/XLSX preflight, and READY/HOLD/INCOMPLETE verdicts.",
+    recovery: "Keep public assistant connections read-only and credential-free via Lockfield's MCP server; use Workiva's official MCP or exported snapshots for live workspaces.",
     official_url: "https://developers.workiva.com/",
   },
   {
@@ -2170,20 +2173,33 @@ async function unpackXlsxZip(raw) {
 
 export async function preflightWorkbookImport(args = {}) {
   const LIMITS = { xlsx_bytes: 16 * 1024 * 1024, sheets: 1000, cells: 3000000, rows: 1048576, columns: 16384, sheet_name_characters: 100, cell_characters: 32767 };
-  if (!args.xlsx_base64) {
+  const useDemo = args.use_demo_sample === true || (args.xlsx_base64 === undefined && args.use_demo_sample !== false);
+  if (useDemo) {
     return {
       tool: "preflight_workbook_import",
       mode: "demo",
       verdict: "READY",
       checks_complete: true,
       sheet_count: 1,
-      cell_records: 4,
+      cell_records: 6,
       formula_count: 0,
       limits: LIMITS,
       blockers: [],
       warnings: [],
       unverified: [],
-      note: "Built-in demo limits summary. Pass xlsx_base64 for full stateless workbook verification (or local CLI for >250k-cell workbooks).",
+      note: "Built-in sample limits summary. Pass xlsx_base64 for full workbook verification (or run the local CLI for >250k-cell workbooks).",
+    };
+  }
+  if (typeof args.xlsx_base64 !== "string" || !args.xlsx_base64.trim()) {
+    return {
+      tool: "preflight_workbook_import",
+      mode: "stateless_base64",
+      verdict: "HOLD",
+      checks_complete: false,
+      limits: LIMITS,
+      blockers: [{ code: "missing_workbook", detail: "Provide xlsx_base64 or set use_demo_sample=true." }],
+      warnings: [],
+      unverified: ["workbook_missing"],
     };
   }
   let raw;
@@ -2334,16 +2350,21 @@ export async function preflightWorkbookImport(args = {}) {
 export function searchWorkivaKb(args = {}) {
   const q = String(args.query || "").trim();
   if (!q) throw new Error("query must be non-empty");
+  const limit = args.limit === undefined ? 5 : args.limit;
+  if (!Number.isInteger(limit) || limit < 1 || limit > 12) {
+    throw new Error("limit must be an integer between 1 and 12");
+  }
   const tokens = [...new Set(q.toLowerCase().match(/[a-z0-9_.-]+/g) || [])];
   const scored = KB_ENTRIES.filter((e) => !args.category || e.category === args.category)
     .map((e) => {
       let score = 0;
       const t = e.title.toLowerCase();
       const s = e.summary.toLowerCase();
+      const lowerTags = new Set(e.tags.map((tag) => tag.toLowerCase()));
       if (t.includes(q.toLowerCase())) score += 10;
       if (s.includes(q.toLowerCase())) score += 5;
       for (const tok of tokens) {
-        if (e.tags.includes(tok)) score += 6;
+        if (lowerTags.has(tok)) score += 6;
         if (t.includes(tok)) score += 4;
         if (s.includes(tok)) score += 2;
       }
@@ -2351,7 +2372,7 @@ export function searchWorkivaKb(args = {}) {
     })
     .filter((x) => x.score > 0)
     .sort((a, b) => b.score - a.score || a.entry.id.localeCompare(b.entry.id))
-    .slice(0, args.limit || 5)
+    .slice(0, limit)
     .map(({ score, entry }) => ({ id: entry.id, score, category: entry.category, title: entry.title, summary: entry.summary, recovery: entry.recovery, official_url: entry.official_url }));
   return { tool: "search_workiva_kb", query: q, total_kb_entries: KB_ENTRIES.length, match_count: scored.length, matches: scored };
 }
@@ -2364,20 +2385,236 @@ const READ_ONLY_ANNOTATIONS = {
 };
 
 export const TOOLS = [
-  { name: "trace_stale_value", title: "Trace Stale Workiva Value", annotations: { ...READ_ONLY_ANNOTATIONS }, description: "Trace a Workiva report cell through link, connection refresh, Wdata query, missing table dependencies, consumer binding contracts, dataset errors, and Chain in 1 deterministic call.", inputSchema: { type: "object", additionalProperties: false, properties: { spreadsheet_id: { type: "string" }, sheet_id: { type: "string" }, cell: { type: "string" }, workspace_snapshot: { type: "object" }, expected_contract: { type: "object" } } }, handler: traceStaleValue },
-  { name: "validate_data_load", title: "Validate Wdata CSV Load", annotations: { ...READ_ONLY_ANNOTATIONS }, description: "Validate CSV against Wdata schema, exact-text keys, intake contracts, mapping residuals, and dataset errors in 1 call.", inputSchema: { type: "object", additionalProperties: false, properties: { csv_text: { type: "string" }, columns: { type: "array" }, key_columns: { type: "array" }, mapping: { type: "object" }, mapping_column: { type: "string" }, amount_column: { type: "string" }, table_id: { type: "string" }, workspace_snapshot: { type: "object" }, max_issues: { type: "integer" }, intake_contract: { type: "object" } } }, handler: validateDataLoad },
-  { name: "check_report_readiness", title: "Check Workiva Report Readiness", annotations: { ...READ_ONLY_ANNOTATIONS }, description: "Run exact-decimal tie-outs plus scoped calculation/lineage/reconciliation/render/operator checks, required check IDs, documented exception approvals, and non-math HOLD gates in 1 call.", inputSchema: { type: "object", additionalProperties: false, properties: { tie_outs: { type: "array" }, lineage_checks: { type: "object" }, mapping_residuals: { type: "array" }, document_tables: { type: "array" }, pagination_truncated: { type: "boolean" }, response_truncated: { type: "boolean" }, pending_operations: { type: "array" }, verdict_scope: { type: "string" }, required_dimensions: { type: "array" }, required_checks: { type: "array" }, check_results: { type: "array" }, documented_exceptions: { type: "array" }, render_checks: { type: "object" }, operator_checks: { type: "object" }, control_checks: { type: "object" } } }, handler: checkReportReadiness },
-  { name: "diagnose_chain_failure", title: "Diagnose Workiva Chain Failure", annotations: { ...READ_ONLY_ANNOTATIONS }, description: "Inspect Chain environment binding, latest failed run, operator handoff/restore/rollforward/workspace-connector gates, and safe-rerun approval gate in 1 call.", inputSchema: { type: "object", additionalProperties: false, properties: { chain_id: { type: "string" }, environment_id: { type: "string" }, workspace_snapshot: { type: "object" }, operator_evidence: { type: "object" } } }, handler: diagnoseChainFailure },
-  { name: "preflight_workbook_import", title: "Preflight Workiva XLSX Import", annotations: { ...READ_ONLY_ANNOTATIONS }, description: "Preflight an XLSX workbook against all 7 official Workiva import limits, XML structure, CRC-32 checksums, and DTD/XXE guards in 1 call.", inputSchema: { type: "object", additionalProperties: false, properties: { xlsx_base64: { type: "string" }, use_demo_sample: { type: "boolean" } } }, handler: preflightWorkbookImport },
-  { name: "search_workiva_kb", title: "Search Workiva Operational KB", annotations: { ...READ_ONLY_ANNOTATIONS }, description: "Search official public Workiva API rules, limits, error codes, and recovery recipes in 1 call.", inputSchema: { type: "object", additionalProperties: false, required: ["query"], properties: { query: { type: "string" }, category: { type: "string" }, limit: { type: "integer" } } }, handler: searchWorkivaKb },
+  {
+    name: "trace_stale_value",
+    title: "Find why a Workiva report value is stale",
+    annotations: { ...READ_ONLY_ANNOTATIONS },
+    description: "Check where a report cell stopped updating, from its published link through the data connection, Wdata query, dataset, and Chain. See which problems the evidence confirms and what still needs checking.",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        spreadsheet_id: { type: "string", default: "spreadsheet-demo" },
+        sheet_id: { type: "string", default: "sheet-demo" },
+        cell: { type: "string", default: "B2" },
+        workspace_snapshot: { type: "object", description: "Optional caller-supplied Workiva workspace JSON snapshot; omit to run the built-in sample workspace." },
+        expected_contract: { type: "object", description: "Optional expected period, consumer_binding, and key_cardinality contract." },
+      },
+    },
+    handler: traceStaleValue,
+  },
+  {
+    name: "validate_data_load",
+    title: "Check a CSV before loading it into Wdata",
+    annotations: { ...READ_ONLY_ANNOTATIONS },
+    description: "Compare a CSV with the target Wdata table before upload. See bad rows, duplicate keys, totals, unmapped amounts, and any dataset import errors in the evidence you provide.",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        csv_text: { type: "string", description: "UTF-8 CSV text (omit to run built-in demo)." },
+        columns: { type: "array", items: { type: "object" } },
+        key_columns: { type: "array", items: { type: "string" } },
+        mapping: { type: "object", additionalProperties: { type: "string" } },
+        mapping_column: { type: "string" },
+        amount_column: { type: "string" },
+        table_id: { type: "string" },
+        workspace_snapshot: { type: "object" },
+        max_issues: { type: "integer", minimum: 1, maximum: 100, default: 50 },
+        intake_contract: { type: "object", description: "Optional period, entity, incoming_types, units/sign, load_mode, row_role, equilibrium, rollforward, and mapping contracts." },
+      },
+    },
+    handler: validateDataLoad,
+  },
+  {
+    name: "check_report_readiness",
+    title: "Check whether a Workiva report is ready",
+    annotations: { ...READ_ONLY_ANNOTATIONS },
+    description: "Compare reported figures with supporting schedules and check the evidence for source updates, reconciliations, exports, controls, and review. See what ties, what blocks sign-off, and what still needs proof.",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        tie_outs: { type: "array", items: { type: "object" } },
+        lineage_checks: { type: "object" },
+        mapping_residuals: { type: "array", items: { type: "object" } },
+        document_tables: { type: "array", items: { type: "object" } },
+        pagination_truncated: { type: "boolean", default: false },
+        response_truncated: { type: "boolean", default: false },
+        pending_operations: { type: "array", items: { type: "string" } },
+        verdict_scope: { type: "string", enum: ["math_only", "report_readiness"] },
+        required_dimensions: { type: "array", items: { type: "string" } },
+        required_checks: { type: "array", items: { type: "string" } },
+        check_results: { type: "array", items: { type: "object" } },
+        documented_exceptions: { type: "array", items: { type: "object" } },
+        render_checks: { type: "object" },
+        operator_checks: { type: "object" },
+        control_checks: { type: "object" },
+      },
+    },
+    handler: checkReportReadiness,
+  },
+  {
+    name: "diagnose_chain_failure",
+    title: "Find why a Workiva Chain failed",
+    annotations: { ...READ_ONLY_ANNOTATIONS },
+    description: "Check the latest Chain run and its environment. See which step failed, what logs or approvals you still need, and what to verify before a rerun.",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        chain_id: { type: "string", default: "chain-demo" },
+        environment_id: { type: "string", default: "environment-demo" },
+        workspace_snapshot: { type: "object" },
+        operator_evidence: { type: "object", description: "Optional operator handoff, rollforward copy-mode, workspace OAuth, connector enablement, and restore verification evidence." },
+      },
+    },
+    handler: diagnoseChainFailure,
+  },
+  {
+    name: "preflight_workbook_import",
+    title: "Check an Excel workbook before Workiva import",
+    annotations: { ...READ_ONLY_ANNOTATIONS },
+    description: "Check an Excel workbook against Workiva Spreadsheet import limits. See which sheets or cells exceed a limit, whether the file structure passes inspection, and which workbook features to verify after import.",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        xlsx_base64: { type: "string" },
+        use_demo_sample: { type: "boolean", default: false },
+      },
+    },
+    handler: preflightWorkbookImport,
+  },
+  {
+    name: "search_workiva_kb",
+    title: "Find Workiva rules and recovery steps",
+    annotations: { ...READ_ONLY_ANNOTATIONS },
+    description: "Look up public Workiva guidance for an error, data limit, or reporting question. Get matching rules, recovery steps, and links to the official documentation.",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["query"],
+      properties: {
+        query: { type: "string" },
+        category: { type: "string", enum: ["platform-api", "wdata", "documents", "spreadsheets", "chains", "reporting", "architecture"] },
+        limit: { type: "integer", minimum: 1, maximum: 12, default: 5 },
+      },
+    },
+    handler: searchWorkivaKb,
+  },
 ];
 
 const TOOL_MAP = new Map(TOOLS.map((t) => [t.name, t]));
 
+// Start generated public metadata
+const INSTRUCTIONS = "Lockfield for Workiva is free and read-only. It checks the snapshots, CSV text, and Excel workbooks you supply and requires no Workiva login. Use Workiva's official MCP with your authorized account to retrieve live workspace evidence, then pass the relevant evidence to Lockfield for review. READY means the checks in scope passed. HOLD means the evidence shows a problem to address. INCOMPLETE means more evidence is needed to reach a conclusion. Say what was checked, what needs attention, and what the reviewer should verify next.";
+
+/** @typedef {{ description: string, context_description: string, message: string }} WorkflowPrompt */
+/** @type {Record<string, WorkflowPrompt>} */
+const WORKFLOW_PROMPTS = {
+  "why-is-my-report-stale": {
+    "description": "Find out why a linked figure has stopped updating.",
+    "context_description": "The report, sheet, cell, and reporting period you expected.",
+    "message": "Run trace_stale_value with the spreadsheet, sheet, cell, and available workspace snapshot. Include the expected reporting period or source range when you have it. Ask for missing evidence needed to identify the figure. Explain which link, data refresh, or source record accounts for the stale figure, and what still needs checking."
+  },
+  "check-wdata-csv": {
+    "description": "Catch row, key, and mapping problems before loading a CSV into Wdata.",
+    "context_description": "The target table, file, key columns, or totals to check.",
+    "message": "Run validate_data_load with the CSV text, target Wdata column definitions, and any supplied key or mapping rules. Ask for the file and table definitions if they are missing. Explain which rows need correction, how the totals reconcile, and which amounts remain unmapped."
+  },
+  "check-close-readiness": {
+    "description": "Review the tie-outs and other evidence needed before report sign-off.",
+    "context_description": "The report, close period, supporting schedules, or sign-off checks.",
+    "message": "Run check_report_readiness with the reported amounts, supporting schedules, and any available evidence for links, reconciliations, exports, controls, and approvals. Ask for the report and supporting amounts if they are missing. State which figures tie, what blocks review or release, and what evidence is still needed. Name the scope of the checks."
+  },
+  "triage-failed-chain": {
+    "description": "Identify a failed Chain step and what to confirm before retrying.",
+    "context_description": "The Chain, environment, run details, or error message.",
+    "message": "Run diagnose_chain_failure with the Chain and environment identifiers, the available workspace snapshot, and any operator evidence. Ask for the run and environment if they are missing. Explain what failed, which logs or settings to check, and what the operator needs to confirm before retrying. Leave the rerun to the operator."
+  },
+  "preflight-excel-import": {
+    "description": "Check an Excel file for problems before uploading it to Workiva Spreadsheets.",
+    "context_description": "The workbook to check and any sheets of particular concern.",
+    "message": "Run preflight_workbook_import with the supplied Excel workbook. Use file_path for a local file or xlsx_base64 for the hosted server. Ask for the workbook if it is missing. Explain any size, sheet, cell, or file-structure blockers and name the formulas or layout the reviewer should verify after import."
+  },
+  "workiva-quick-demo": {
+    "description": "Try the six checks using built-in sample data and a public Workiva help topic.",
+    "context_description": "A reporting problem you want the demo to focus on.",
+    "message": "Use the built-in example data. Run trace_stale_value, validate_data_load, check_report_readiness, and diagnose_chain_failure with empty arguments. Run preflight_workbook_import with use_demo_sample set to true and search_workiva_kb with the query 'Workiva connection refresh status'. Summarize each finding in plain reporting terms and explain why tied totals can still leave the sample report on hold."
+  }
+};
+
+const DISCOVERY = {
+  "name": "Lockfield for Workiva",
+  "version": "1.3.0",
+  "description": "Find stale Workiva figures, check data and Excel files before import, and see what is holding up a report or Chain.",
+  "endpoint": "https://lockfield.co/mcp",
+  "transport": "streamable-http",
+  "homepage": "https://lockfield.co/workiva-plugin/",
+  "documentation": "https://lockfield.co/workiva-plugin/help/",
+  "quickstart": "https://lockfield.co/workiva-plugin/help/#quickstart",
+  "privacy_policy": "https://lockfield.co/privacy/",
+  "privacyPolicy": "https://lockfield.co/privacy/",
+  "health": "https://lockfield.co/health",
+  "auth": "none",
+  "stateless": true,
+  "repository": "https://github.com/dbett4/lockfield-workiva",
+  "verification": {
+    "tool": "check_report_readiness",
+    "arguments": {},
+    "expectedVerdict": "HOLD"
+  },
+  "install": {
+    "claude_code": {
+      "mcp": "claude mcp add --transport http lockfield https://lockfield.co/mcp",
+      "plugin": [
+        "/plugin marketplace add dbett4/lockfield-workiva",
+        "/plugin install lockfield-workiva@lockfield"
+      ]
+    },
+    "codex": {
+      "mcp": "codex mcp add lockfield --url https://lockfield.co/mcp",
+      "plugin": [
+        "codex plugin marketplace add dbett4/lockfield-workiva",
+        "codex plugin add lockfield-workiva@lockfield"
+      ]
+    },
+    "cursor": "cursor://anysphere.cursor-deeplink/mcp/install?name=lockfield&config=eyJ1cmwiOiJodHRwczovL2xvY2tmaWVsZC5jby9tY3AifQ%3D%3D",
+    "vscode": "vscode:mcp/install?%7B%22name%22%3A%22lockfield%22%2C%22type%22%3A%22http%22%2C%22url%22%3A%22https%3A%2F%2Flockfield.co%2Fmcp%22%7D",
+    "skills": [
+      "npx skills add https://github.com/dbett4/lockfield-workiva",
+      "gh skill install dbett4/lockfield-workiva"
+    ]
+  },
+  "tools": [
+    "trace_stale_value",
+    "validate_data_load",
+    "check_report_readiness",
+    "diagnose_chain_failure",
+    "preflight_workbook_import",
+    "search_workiva_kb"
+  ],
+  "prompts": [
+    "why-is-my-report-stale",
+    "check-wdata-csv",
+    "check-close-readiness",
+    "triage-failed-chain",
+    "preflight-excel-import",
+    "workiva-quick-demo"
+  ],
+  "downloads": {
+    "package": "https://lockfield.co/downloads/lockfield-workiva-v1.tar.gz",
+    "skills": "https://lockfield.co/downloads/lockfield-workiva-skills-v1.tar.gz",
+    "plugin_zip": "https://lockfield.co/downloads/lockfield-workiva-plugin-v1.zip"
+  }
+};
+// End generated public metadata
+
 const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Accept, Mcp-Session-Id",
+  "Access-Control-Allow-Headers": "Content-Type, Accept, Mcp-Session-Id, MCP-Protocol-Version",
 };
 
 function jsonResp(body, status = 200) {
@@ -2391,14 +2628,7 @@ export async function handleRequest(request) {
     return jsonResp({ status: "ok", name: "lockfield-workiva", version: VERSION, tool_count: TOOLS.length, stateless: true, auth: "none" });
   }
   if (request.method === "GET" && url.pathname === "/.well-known/mcp.json") {
-    return jsonResp({
-      name: "Lockfield for Workiva",
-      version: VERSION,
-      endpoint: "/mcp",
-      auth: "none",
-      stateless: true,
-      tools: TOOLS.map((t) => t.name),
-    });
+    return jsonResp(DISCOVERY);
   }
   if (request.method === "GET" && url.pathname === "/mcp") {
     return new Response(JSON.stringify({ error: "method_not_allowed", detail: "Use POST /mcp for MCP Streamable HTTP requests." }), {
@@ -2424,7 +2654,12 @@ export async function handleRequest(request) {
       return jsonResp({
         jsonrpc: "2.0",
         id,
-        result: { protocolVersion: PROTOCOL_VERSION, capabilities: { tools: { listChanged: false } }, serverInfo: { name: "lockfield-workiva", version: VERSION } },
+        result: {
+          protocolVersion: PROTOCOL_VERSION,
+          capabilities: { tools: { listChanged: false }, prompts: { listChanged: false } },
+          serverInfo: { name: "lockfield-workiva", version: VERSION },
+          instructions: INSTRUCTIONS,
+        },
       });
     }
     if (method === "ping") return jsonResp({ jsonrpc: "2.0", id, result: {} });
@@ -2435,6 +2670,39 @@ export async function handleRequest(request) {
         result: {
           tools: TOOLS.map(({ name, title, description, inputSchema, annotations }) => ({ name, title, description, inputSchema, annotations })),
         },
+      });
+    }
+    if (method === "prompts/list" || method === "prompts/get") {
+      if (params !== null && (typeof params !== "object" || Array.isArray(params))) {
+        return jsonResp({ jsonrpc: "2.0", id, error: { code: -32602, message: "Invalid params: expected JSON object" } });
+      }
+      if (method === "prompts/list") {
+        const prompts = Object.entries(WORKFLOW_PROMPTS).map(([name, prompt]) => ({
+          name,
+          description: prompt.description,
+          arguments: [{ name: "context", description: prompt.context_description, required: false }],
+        }));
+        return jsonResp({ jsonrpc: "2.0", id, result: { prompts } });
+      }
+      const { name, arguments: args = {} } = params ?? {};
+      if (typeof name !== "string" || !Object.hasOwn(WORKFLOW_PROMPTS, name)) {
+        return jsonResp({ jsonrpc: "2.0", id, error: { code: -32602, message: "Unknown workflow prompt" } });
+      }
+      if (
+        args === null || typeof args !== "object" || Array.isArray(args)
+        || Object.keys(args).some((key) => key !== "context")
+        || (Object.hasOwn(args, "context") && typeof args.context !== "string")
+      ) {
+        return jsonResp({
+          jsonrpc: "2.0", id,
+          error: { code: -32602, message: "Prompt arguments must contain only optional text context" },
+        });
+      }
+      const prompt = WORKFLOW_PROMPTS[name];
+      const text = prompt.message + (args.context ? `\n\nContext from the user\n${args.context}` : "");
+      return jsonResp({
+        jsonrpc: "2.0", id,
+        result: { description: prompt.description, messages: [{ role: "user", content: { type: "text", text } }] },
       });
     }
     if (method === "tools/call") {

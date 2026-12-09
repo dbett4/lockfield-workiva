@@ -1,7 +1,22 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { pathToFileURL } from "node:url";
 import { crc32, deflateRawSync } from "node:zlib";
-import { handleRequest, TOOLS } from "../src/index.mjs";
+
+const { handleRequest, TOOLS } = await import(
+  process.env.WORKIVA_WORKER_MODULE
+    ? pathToFileURL(process.env.WORKIVA_WORKER_MODULE).href
+    : "../src/index.mjs"
+);
+
+const workflows = {
+  "why-is-my-report-stale": "trace_stale_value",
+  "check-wdata-csv": "validate_data_load",
+  "check-close-readiness": "check_report_readiness",
+  "triage-failed-chain": "diagnose_chain_failure",
+  "preflight-excel-import": "preflight_workbook_import",
+  "workiva-quick-demo": "search_workiva_kb",
+};
 
 function makeZip(entries) {
   const localParts = [];
@@ -63,16 +78,18 @@ test("GET /health and /.well-known/mcp.json", async () => {
   const h = await handleRequest(new Request("https://lockfield.co/health"));
   assert.equal(h.status, 200);
   const hJson = await h.json();
-  assert.equal(hJson.version, "1.2.0");
+  assert.equal(hJson.version, "1.3.0");
   assert.equal(hJson.tool_count, 6);
   assert.equal(hJson.stateless, true);
 
   const wk = await handleRequest(new Request("https://lockfield.co/.well-known/mcp.json"));
   assert.equal(wk.status, 200);
   const wkJson = await wk.json();
-  assert.equal(wkJson.version, "1.2.0");
+  assert.equal(wkJson.version, "1.3.0");
   assert.equal(wkJson.auth, "none");
-  assert.equal(wkJson.tools.length, 6);
+  assert.equal(wkJson.endpoint, "https://lockfield.co/mcp");
+  assert.deepEqual(wkJson.tools, TOOLS.map((tool) => tool.name));
+  assert.deepEqual(wkJson.prompts, Object.keys(workflows));
 
   const badArg = await rpc("tools/call", {
     name: "validate_data_load",
@@ -89,6 +106,9 @@ test("GET /health and /.well-known/mcp.json", async () => {
 test("MCP initialize, notification 202, non-object -32600, and tools/list", async () => {
   const init = await rpc("initialize");
   assert.equal(init.result.serverInfo.name, "lockfield-workiva");
+  assert.equal(init.result.protocolVersion, "2025-03-26");
+  assert.deepEqual(init.result.capabilities, { tools: { listChanged: false }, prompts: { listChanged: false } });
+  assert.match(init.result.instructions, /READY.*HOLD.*INCOMPLETE/);
 
   const notif = await handleRequest(new Request("https://lockfield.co/mcp", {
     method: "POST",
@@ -123,6 +143,37 @@ test("MCP initialize, notification 202, non-object -32600, and tools/list", asyn
   const getMcp = await handleRequest(new Request("https://lockfield.co/mcp", { method: "GET" }));
   assert.equal(getMcp.status, 405);
   assert.equal(getMcp.headers.get("Allow"), "POST, OPTIONS");
+});
+
+test("MCP clients can list and use all six workflows with optional context", async () => {
+  const { result: { prompts } } = await rpc("prompts/list");
+  assert.deepEqual(prompts.map(({ name }) => name), Object.keys(workflows));
+  for (const { name, description, arguments: args } of prompts) {
+    assert.equal(args[0].name, "context");
+    assert.equal(args[0].required, false);
+
+    const base = await rpc("prompts/get", { name });
+    assert.equal(base.result.description, description);
+    const [message] = base.result.messages;
+    assert.equal(message.role, "user");
+    assert.equal(message.content.type, "text");
+    assert.ok(message.content.text.includes(workflows[name]));
+
+    const context = "December close, operating report";
+    const scoped = await rpc("prompts/get", { name, arguments: { context } });
+    assert.ok(scoped.result.messages[0].content.text.endsWith(context));
+  }
+
+  for (const params of [
+    { name: "missing" },
+    { name: "constructor" },
+    { name: "check-wdata-csv", arguments: { context: 17 } },
+    { name: "check-wdata-csv", arguments: { unknown: "text" } },
+    { name: "check-wdata-csv", arguments: null },
+    [],
+  ]) {
+    assert.equal((await rpc("prompts/get", params)).error.code, -32602);
+  }
 });
 
 test("all 6 compound tools run zero-auth demo and enforce HOLD invariants", async () => {
@@ -292,7 +343,7 @@ test("cross-family verifier regression gates: zero false READY in Worker", async
   assert.ok(badCrcRes.result.structuredContent.blockers.some((b) => /CRC-32/i.test(b.detail)));
 });
 
-test("v1.2 deep-mining acceptance gates in Worker", async () => {
+test("Workiva evidence and approval requirements in Worker", async () => {
   // Missing declared table dependency MUST be INCOMPLETE with missing_dependencies
   const depRes = await rpc("tools/call", {
     name: "trace_stale_value",
@@ -394,4 +445,40 @@ test("v1.2 deep-mining acceptance gates in Worker", async () => {
   });
   assert.equal(partLin.result.structuredContent.verdict, "INCOMPLETE");
   assert.ok(partLin.result.structuredContent.unverified.includes("lineage_status_missing"));
+});
+
+test("Worker schemas define array items and enforce preflight, decimal, and KB bounds", async () => {
+  const list = await rpc("tools/list");
+  for (const tool of list.result.tools) {
+    for (const [prop, spec] of Object.entries(tool.inputSchema.properties || {})) {
+      if (spec.type === "array") {
+        assert.ok(spec.items && typeof spec.items === "object", `${tool.name}.${prop} must define items`);
+      }
+    }
+  }
+
+  const emptyXlsx = await rpc("tools/call", {
+    name: "preflight_workbook_import",
+    arguments: { xlsx_base64: "", use_demo_sample: false },
+  });
+  assert.equal(emptyXlsx.result.structuredContent.verdict, "HOLD");
+
+  const zeroPlaces = await rpc("tools/call", {
+    name: "check_report_readiness",
+    arguments: { tie_outs: [{ id: "z", reported: { value: "100" }, supporting: [{ value: "100" }], decimal_places: 0 }] },
+  });
+  assert.equal(zeroPlaces.result.structuredContent.tie_outs[0].reported, "100");
+
+  const widePlaces = await rpc("tools/call", {
+    name: "check_report_readiness",
+    arguments: { tie_outs: [{ id: "w", reported: { value: "100" }, supporting: [{ value: "100" }], decimal_places: 14 }] },
+  });
+  assert.equal(widePlaces.result.structuredContent.tie_outs[0].reported, "100.00000000000000");
+
+  const badLimit = await rpc("tools/call", { name: "search_workiva_kb", arguments: { query: "429", limit: 0 } });
+  assert.equal(badLimit.result.isError, true);
+
+  const mixedCaseTag = await rpc("tools/call", { name: "search_workiva_kb", arguments: { query: "destinationStatus", limit: 3 } });
+  assert.equal(mixedCaseTag.result.structuredContent.matches[0].id, "wdata-refresh-destination-status");
+  assert.equal(mixedCaseTag.result.structuredContent.matches[0].score, 27);
 });

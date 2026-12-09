@@ -3,7 +3,7 @@
   "name": "co.lockfield/workiva",
   "title": "Lockfield for Workiva",
   "description": "Read-only Workiva checks: stale values, Wdata CSV loads, report tie-outs, Chains, XLSX import.",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "websiteUrl": "https://lockfield.co/workiva-plugin/",
   "repository": {
     "url": "https://github.com/dbett4/lockfield-workiva",

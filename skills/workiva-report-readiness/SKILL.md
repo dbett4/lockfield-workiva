@@ -3,18 +3,12 @@ name: workiva-report-readiness
 description: Use when checking financial statement tie-outs, balance rollforwards, cross-sheet scale reconciliations, or explaining why a Workiva report is HOLD even though face totals tie. Skip for raw Chain failures or XLSX file-size preflight.
 ---
 
-# Check Workiva Report Readiness
+# Check whether a Workiva report is ready
 
-Verify exact-decimal math, lineage, publishability, control coverage, and review-separation gates together in one call so tying totals never mask a held report.
+The reported figures may tie to the schedules, and a reviewer still needs to know whether the report can proceed.
 
-## Procedure
+1. Gather reported amounts and supporting schedules, with units, signs, and tolerances. Collect source and link checks, unmapped amounts, document table and export evidence, truncated-read flags, and pending operations. Include the review scope, required dimensions and check IDs, check results, approved exceptions, and evidence for controls, rendering, and operator review.
+2. Run `check_report_readiness`. Use `verdict_scope="math_only"` for tie-outs alone and `verdict_scope="report_readiness"` for a release-readiness decision. Full readiness requires verified source links, non-empty controls, verified report output, and owner approvals for documented exceptions.
+3. Tell the reviewer which figures tie and what the scope covers. Include every blocker and missing item, the status of required checks, and whether owner approval was verified. **READY** means the checks in scope passed. **HOLD** means a known issue blocks the next step. **INCOMPLETE** means the reviewer still needs evidence.
 
-1. Collect explicit `tie_outs` (`reported`, `supporting`, `scale`, `sign`, `tolerance`), `lineage_checks`, `mapping_residuals`, `document_tables`, truncation/202 flags, plus optional `verdict_scope`, `required_dimensions`, `required_checks`/`check_results`, `documented_exceptions`, `render_checks`, `operator_checks`, and `control_checks`.
-2. Call `check_report_readiness` once.
-3. Report `verdict`, `verdict_scope`, `report_ready`, `totals_tie`, `check_statuses`, `owner_approval_verified`, every `holds` item, and all `unverified` items.
-
-## Decision Rules
-
-- **Math tie-out is not report readiness:** Ties alone use `verdict_scope="math_only"` (`report_ready: false`); full `report_readiness` requires completed lineage (`{}` lineage is `INCOMPLETE`), non-empty controls, render verification, and owner approvals on documented exceptions.
-- **Control & render traps:** Duplicate or unformula'd literal `PASS` checks, `0`-row controls, cached `0` vs non-zero detail totals, truncated `>750` unmatched queues, PDF export/highlight/print-TOC defects, sole-builder self-review, or pending owner confirmations force `HOLD`/`INCOMPLETE`.
-- **No guessed zeros:** Blanks, dashes, `#REF!`, malformed commas, and uncalculated formulas stay `not_evaluated` and trigger `HOLD`.
+Treat blanks, dashes, `#REF!`, malformed commas, and uncalculated formulas as amounts the tool cannot evaluate. Investigate duplicate checks, hardcoded PASS results, controls with zero rows, cached zeros that disagree with detail, and unmatched-item lists truncated above 750 rows. Check PDF export, highlighting, and the printed table of contents. An empty source check, builder-only review, or pending owner confirmation leaves review evidence open. Report the tie-out separately from the decision to release.

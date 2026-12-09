@@ -1,6 +1,15 @@
-# Lockfield for Workiva
+# Lockfield for Workiva 1.3.0
 
-Six read-only MCP tools and six agent skills for Workiva reporting checks. Run exact-decimal tie-outs, trace stale values, screen CSV loads, investigate failed Chains, and preflight XLSX imports. Version 1.2.0 · MIT.
+Find out why a Workiva figure is stale, catch data problems before upload, and see what still needs proof before a report goes to review.
+
+- **Stale figures.** Follow report links, data connections, Wdata queries, datasets, and Chains to see where an update stopped.
+- **Wdata CSVs.** Find invalid rows, duplicate keys, and unmapped amounts before loading a file.
+- **Report readiness.** Tie reported figures to supporting schedules and see which source checks, exports, controls, or approvals still need attention.
+- **Failed Chains.** Identify the failing step and see what the operator needs to verify before retrying.
+- **Excel imports.** Check workbook structure and Workiva's size, sheet, row, column, and cell limits before import.
+- **Workiva help.** Find official guidance and recovery steps for Workiva errors, limits, and unexpected results.
+
+Lockfield is free and read-only. It needs no Workiva login and makes no changes to your workspace. The hosted server checks what you send in memory and keeps no copy of your files or snapshots. Use the local CLI or local MCP server if data should stay on your machine, and review your MCP client's data policy before sharing workspace evidence. [Lockfield privacy policy](https://lockfield.co/privacy/)
 
 ## Connect to the hosted MCP
 
@@ -44,8 +53,6 @@ The demo returns `HOLD` even though the totals tie. The response identifies the 
 
 ## Install the plugin
 
-These repository-based instructions assume this repository is published at `dbett4/lockfield-workiva`. The hosted MCP setup above is available now.
-
 | Agent | Install |
 | --- | --- |
 | Codex | Run `codex plugin marketplace add dbett4/lockfield-workiva`, then `codex plugin add lockfield-workiva@lockfield`. Start a new session. |
@@ -55,8 +62,6 @@ These repository-based instructions assume this repository is published at `dbet
 | Antigravity | Run `agy plugin install https://github.com/dbett4/lockfield-workiva` or install from the repository URL in the plugin manager. |
 
 Codex expects a marketplace authentication policy of `ON_INSTALL` or `ON_USE`. This marketplace uses `ON_INSTALL` and the Lockfield MCP server requires no credentials.
-
-If publishing under `lockfield/skills`, replace `dbett4/lockfield-workiva` with `lockfield/skills` in this README and in `plugin.json`, `.claude-plugin/{marketplace,plugin}.json`, `.codex-plugin/plugin.json`, `.agents/plugins/marketplace.json`, and `.antigravity-plugin/plugin.json`. Keep the `.git` suffix on the Codex marketplace source URL. The plugin name and marketplace name stay `lockfield-workiva` and `lockfield`.
 
 ## Install the skills only
 
@@ -74,30 +79,33 @@ gh skill install dbett4/lockfield-workiva
 | [`workiva-preflight-import`](skills/workiva-preflight-import/SKILL.md) | Check an XLSX before importing it into Workiva. |
 | [`workiva-kb-and-recovery`](skills/workiva-kb-and-recovery/SKILL.md) | Look up Workiva API behavior and recovery steps. |
 
-## MCP tools
+## Start a workflow
 
-| Tool | What it checks |
+Choose a workflow in a client that lists MCP prompts. Each accepts optional context, such as the cell, close period, or error message. If your client only lists tools, paste the request from the second column into chat.
+
+| MCP prompt | What to ask |
 | --- | --- |
-| `trace_stale_value` | Link publication, refresh status, query results, dataset errors, and Chain runs behind a cell. |
-| `validate_data_load` | Wdata CSV schema, exact-text keys, exact-decimal totals, and mapping residuals. |
-| `check_report_readiness` | Tie-outs, stale values, unpublished links, residuals, pagination, and pending operations. |
-| `diagnose_chain_failure` | Chain environment binding, latest failure, failing node, and unavailable logs. |
-| `preflight_workbook_import` | Workbook import limits, ZIP integrity, SpreadsheetML structure, and unsafe XML. |
-| `search_workiva_kb` | Public Workiva API rules and recovery steps. |
+| `why-is-my-report-stale` | Find out why the operating report still shows last month's amount. |
+| `check-wdata-csv` | Check this CSV for duplicate keys and unmapped accounts before I load it into Wdata. |
+| `check-close-readiness` | Tie the report to these schedules and tell me what still needs review before sign-off. |
+| `triage-failed-chain` | Identify the failed Chain step and tell me what to confirm before retrying. |
+| `preflight-excel-import` | Check whether this Excel workbook fits Workiva's import limits. |
+| `workiva-quick-demo` | Show me why the sample report is on hold even though the totals tie. |
 
-Use Workiva's official MCP server with your own permissions for live workspace access. Pass exported snapshots, CSVs, or workbooks to Lockfield for verification.
+**READY** means the checks in scope passed. **HOLD** means there is a problem to address. **INCOMPLETE** means more evidence is needed. For a live report, use Workiva's official MCP with your authorized account to gather relevant workspace evidence. Pass the snapshot, CSV, or workbook to Lockfield for review. A tie-out checks the amounts in scope. Confirm the links, controls, and exported report before sign-off.
 
-## Run offline
+## Run on your machine
 
-Use Python 3.11 or newer. The CLI and local MCP server have no runtime dependencies. Use the local CLI for streaming scans of workbooks over 250,000 cells.
+Use Python 3.11 or later. Run these commands in the extracted full package folder, or replace `.` on the install line with the full package download URL.
 
 ```sh
-pip install -e .
-lockfield-workiva demo
-lockfield-workiva-mcp
+python3 -m venv .venv
+.venv/bin/python -m pip install .
+.venv/bin/lockfield-workiva demo
+.venv/bin/lockfield-workiva run preflight_workbook_import --args '{"file_path":"./report.xlsx"}'
 ```
 
-Run `lockfield-workiva mcp --http --port 8787` to serve local Streamable HTTP. Run `bash scripts/install_skills.sh claude` to copy the skills locally. The installer also supports `codex`, `cursor`, `antigravity`, `all`, or a custom directory.
+Use `.venv/bin/lockfield-workiva-mcp` as the command for a local stdio MCP server. Set an absolute path in your client's configuration. The hosted server accepts Excel file bytes as base64. If the hosted scan reaches its limit, run the local check on the original file.
 
 ## Tests
 
