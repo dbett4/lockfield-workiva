@@ -1,0 +1,13 @@
+{
+  "name": "lockfield",
+  "owner": {
+    "name": "Lockfield"
+  },
+  "plugins": [
+    {
+      "name": "lockfield-workiva",
+      "source": "./",
+      "description": "Check Workiva reports, Wdata loads, Chains, and workbook imports with six read-only tools and six agent skills."
+    }
+  ]
+}

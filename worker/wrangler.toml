@@ -1,0 +1,9 @@
+name = "lockfield-workiva-mcp"
+main = "src/index.mjs"
+compatibility_date = "2026-11-01"
+
+# Bind on deploy:
+# routes = [
+#   { pattern = "lockfield.co/mcp", zone_name = "lockfield.co" },
+#   { pattern = "lockfield.co/.well-known/mcp.json", zone_name = "lockfield.co" }
+# ]

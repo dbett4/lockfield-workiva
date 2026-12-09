@@ -1,0 +1,20 @@
+{
+  "name": "lockfield",
+  "interface": {
+    "displayName": "Lockfield"
+  },
+  "plugins": [
+    {
+      "name": "lockfield-workiva",
+      "source": {
+        "source": "url",
+        "url": "https://github.com/dbett4/lockfield-workiva.git"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    }
+  ]
+}

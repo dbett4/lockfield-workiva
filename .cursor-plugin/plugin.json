@@ -1,0 +1,19 @@
+{
+  "name": "lockfield-workiva",
+  "version": "1.2.0",
+  "description": "Check Workiva reports, Wdata loads, Chains, and workbook imports with six read-only tools and six agent skills.",
+  "author": {
+    "name": "Lockfield",
+    "email": "contact@lockfield.co",
+    "url": "https://lockfield.co/"
+  },
+  "keywords": [
+    "workiva",
+    "financial-reporting",
+    "wdata",
+    "chains",
+    "xlsx",
+    "mcp"
+  ],
+  "logo": "logo.svg"
+}

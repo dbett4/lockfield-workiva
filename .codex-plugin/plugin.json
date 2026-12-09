@@ -1,0 +1,44 @@
+{
+  "name": "lockfield-workiva",
+  "version": "1.2.0",
+  "description": "Check Workiva reports, Wdata loads, Chains, and workbook imports with six read-only tools and six agent skills.",
+  "author": {
+    "name": "Lockfield",
+    "email": "contact@lockfield.co",
+    "url": "https://lockfield.co/"
+  },
+  "homepage": "https://lockfield.co/workiva-plugin/",
+  "repository": "https://github.com/dbett4/lockfield-workiva",
+  "license": "MIT",
+  "keywords": [
+    "workiva",
+    "financial-reporting",
+    "wdata",
+    "chains",
+    "xlsx",
+    "mcp"
+  ],
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "Lockfield for Workiva",
+    "shortDescription": "Read-only Workiva reporting checks",
+    "longDescription": "Check Workiva reports, Wdata loads, Chains, and workbook imports with six read-only tools and six agent skills.",
+    "developerName": "Lockfield",
+    "category": "Developer Tools",
+    "capabilities": [
+      "Interactive",
+      "Read"
+    ],
+    "websiteURL": "https://lockfield.co/workiva-plugin/",
+    "privacyPolicyURL": "https://lockfield.co/privacy/",
+    "defaultPrompt": [
+      "Run Lockfield's check_report_readiness on its built-in demo and explain why it returns HOLD.",
+      "Check this CSV against my Wdata schema and report duplicate keys and unmapped totals.",
+      "Preflight this XLSX against Workiva import limits and flag anything that would block the import."
+    ],
+    "brandColor": "#3C1414",
+    "composerIcon": "./logo.svg",
+    "logo": "./logo.svg"
+  }
+}

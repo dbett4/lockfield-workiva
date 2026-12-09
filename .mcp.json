@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "lockfield": {
+      "type": "http",
+      "url": "https://lockfield.co/mcp"
+    }
+  }
+}

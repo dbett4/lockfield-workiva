@@ -1,0 +1,36 @@
+{
+  "$schema": "https://code.claude.com/schemas/marketplace.json",
+  "name": "lockfield",
+  "description": "Check Workiva reports, Wdata loads, Chains, and workbook imports with six read-only tools and six agent skills.",
+  "metadata": {
+    "description": "Check Workiva reports, Wdata loads, Chains, and workbook imports with six read-only tools and six agent skills."
+  },
+  "owner": {
+    "name": "Lockfield",
+    "email": "contact@lockfield.co",
+    "url": "https://lockfield.co/"
+  },
+  "plugins": [
+    {
+      "name": "lockfield-workiva",
+      "source": "./",
+      "description": "Check Workiva reports, Wdata loads, Chains, and workbook imports with six read-only tools and six agent skills.",
+      "author": {
+        "name": "Lockfield",
+        "email": "contact@lockfield.co",
+        "url": "https://lockfield.co/"
+      },
+      "homepage": "https://lockfield.co/workiva-plugin/",
+      "repository": "https://github.com/dbett4/lockfield-workiva",
+      "license": "MIT",
+      "keywords": [
+        "workiva",
+        "financial-reporting",
+        "wdata",
+        "chains",
+        "xlsx",
+        "mcp"
+      ]
+    }
+  ]
+}
